@@ -64,7 +64,7 @@ class BroadcastRecordUpdatedTests(SimpleTestCase):
         record.data = data
         return record
 
-    def test_assigned_lead_goes_to_user_and_oversight(self):
+    def test_assigned_lead_goes_to_assignee_only(self):
         record = self._record()
         with patch(
             "realtime.broadcast._resolve_assignee_user_pk", return_value=42
@@ -77,7 +77,7 @@ class BroadcastRecordUpdatedTests(SimpleTestCase):
                 broadcast_record_updated(record, created=True)
 
         send_user.assert_called_once()
-        send_oversight.assert_called_once()
+        send_oversight.assert_not_called()
         send_tenant.assert_not_called()
         self.assertEqual(send_user.call_args.args[0], 42)
         payload = send_user.call_args.args[1]
@@ -86,12 +86,8 @@ class BroadcastRecordUpdatedTests(SimpleTestCase):
         self.assertEqual(payload["assigned_to"], "user-1")
         self.assertNotIn("name", payload.get("data") or {})
         self.assertEqual(payload["data"]["tasks"], [{"id": 1}])
-        self.assertEqual(
-            send_oversight.call_args.args[0],
-            "tenant-1",
-        )
 
-    def test_unassigned_goes_to_oversight_only(self):
+    def test_unassigned_skips_fanout(self):
         record = self._record(assigned_to=None)
         with patch("realtime.broadcast.broadcast_to_user") as send_user, patch(
             "realtime.broadcast.broadcast_to_tenant_oversight"
@@ -102,12 +98,14 @@ class BroadcastRecordUpdatedTests(SimpleTestCase):
                 broadcast_record_updated(record, created=True)
 
         send_user.assert_not_called()
-        send_oversight.assert_called_once()
+        send_oversight.assert_not_called()
         send_tenant.assert_not_called()
 
     def test_duplicate_broadcast_is_suppressed(self):
-        record = self._record(assigned_to=None)
-        with patch("realtime.broadcast.broadcast_to_tenant_oversight") as send:
+        record = self._record()
+        with patch(
+            "realtime.broadcast._resolve_assignee_user_pk", return_value=42
+        ), patch("realtime.broadcast.broadcast_to_user") as send:
             with patch.object(broadcast_mod, "_COALESCE_SECONDS", 0):
                 broadcast_record_updated(record, created=True)
                 broadcast_record_updated(record, created=True)
@@ -177,7 +175,7 @@ class CoalesceBroadcastTests(SimpleTestCase):
                 flush_pending_record_broadcasts()
 
         self.assertEqual(send_user.call_count, 1)
-        self.assertEqual(send_oversight.call_count, 1)
+        send_oversight.assert_not_called()
         send_tenant.assert_not_called()
         self.assertEqual(send_user.call_args.args[0], 7)
         payload = send_user.call_args.args[1]
@@ -195,4 +193,4 @@ class CoalesceBroadcastTests(SimpleTestCase):
             with patch.object(broadcast_mod, "_COALESCE_SECONDS", 30.0):
                 broadcast_record_updated(record, created=True)
                 self.assertEqual(send_user.call_count, 1)
-                self.assertEqual(send_oversight.call_count, 1)
+                send_oversight.assert_not_called()

@@ -168,17 +168,13 @@ def _dispatch_record_updated(
     tenant=None,
 ) -> None:
     """
-    Role-based fan-out:
-    - always notify tenant oversight (managers/admins)
-    - also notify the assigned RM when resolvable
-    Regular RMs do not get other people's lead updates.
+    Assignee-only fan-out for record_updated (RM / CSE / whoever is assigned_to).
+    Unassigned records do not broadcast — avoids tenant-wide storms.
     """
-    broadcast_to_tenant_oversight(tenant_id, payload)
-
     user_pk = _resolve_assignee_user_pk(tenant if tenant is not None else tenant_id, assigned_to)
     if user_pk:
         logger.debug(
-            "Broadcasting record_updated to user_pk=%s + oversight record=%s",
+            "Broadcasting record_updated to assignee user_pk=%s record=%s",
             user_pk,
             payload.get("record_id"),
         )
@@ -186,8 +182,9 @@ def _dispatch_record_updated(
         return
 
     logger.debug(
-        "Broadcasting record_updated to oversight only (unassigned) record=%s",
+        "Skipping record_updated fan-out (no resolvable assigned_to) record=%s tenant=%s",
         payload.get("record_id"),
+        tenant_id,
     )
 
 
