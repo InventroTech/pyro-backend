@@ -26,6 +26,38 @@ _pending_lock = threading.Lock()
 _pending_coalesce: dict[str, dict[str, Any]] = {}
 
 
+_MUTE_KEY = "realtime:muted:{}"
+
+
+def mute_record(record_id, seconds: int | None = None) -> None:
+    """Stop realtime broadcasts for one record. ``seconds=None`` mutes until unmuted.
+
+    Stored in the shared cache (Redis in prod) so the API and WS servers both see it.
+    """
+    from django.core.cache import cache
+
+    cache.set(_MUTE_KEY.format(record_id), 1, timeout=seconds)
+
+
+def unmute_record(record_id) -> None:
+    from django.core.cache import cache
+
+    cache.delete(_MUTE_KEY.format(record_id))
+
+
+def is_record_muted(record_id) -> bool:
+    """True when broadcasts for this record are muted. Cache errors never block broadcasts."""
+    if record_id in (None, ""):
+        return False
+    from django.core.cache import cache
+
+    try:
+        return bool(cache.get(_MUTE_KEY.format(record_id)))
+    except Exception:
+        logger.warning("Realtime mute check failed for record %s", record_id, exc_info=True)
+        return False
+
+
 def tenant_group_name(tenant_id) -> str:
     return f"tenant_{str(tenant_id)}"
 
@@ -251,6 +283,9 @@ def _enqueue_coalesced_broadcast(
 def broadcast_record_updated(record, *, created: bool = False) -> None:
     """Push CRM record ids/stage so clients can patch UI without the full JSONB blob."""
     if realtime_broadcast_skipped():
+        return
+
+    if is_record_muted(getattr(record, "id", None)):
         return
 
     tenant_id = getattr(record, "tenant_id", None)

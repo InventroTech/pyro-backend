@@ -61,12 +61,16 @@ def _fetch_record(record_id):
 
 
 def _handle_payload(payload: str) -> None:
-    from .broadcast import broadcast_record_updated
+    from .broadcast import broadcast_record_updated, is_record_muted
 
     data = json.loads(payload)
     record_id = data.get("id")
     entity_type = data.get("entity_type")
     if not record_id or entity_type not in REALTIME_ENTITY_TYPES:
+        return
+
+    # Check before loading the record so muted records cost no extra SELECT.
+    if is_record_muted(record_id):
         return
 
     logger.info(
