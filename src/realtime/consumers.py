@@ -6,7 +6,12 @@ from .broadcast import tenant_group_name, user_group_name
 
 
 class NotificationConsumer(AsyncWebsocketConsumer):
-    """Tenant-scoped realtime notifications for authenticated users."""
+    """
+    Authenticated realtime socket.
+
+    Each connection joins ``user_<pk>`` (assignee-targeted ``record_updated`` /
+    ``lead_called_back``) and the tenant group (e.g. ``job_status``).
+    """
 
     async def connect(self):
         user = self.scope.get("user")
@@ -30,6 +35,7 @@ class NotificationConsumer(AsyncWebsocketConsumer):
                 {
                     "event": "connected",
                     "tenant_id": str(tenant_id),
+                    "user_id": user.pk,
                 }
             )
         )

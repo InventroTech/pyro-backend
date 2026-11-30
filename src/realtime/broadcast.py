@@ -117,8 +117,43 @@ def _already_broadcast(record_id, updated_at) -> bool:
         return False
 
 
+def _resolve_user_pk(tenant, user_id) -> Any | None:
+    """Map an RM/CSE identifier → User.pk used by ``user_{pk}`` WS groups."""
+    if user_id in (None, "", "null", "None"):
+        return None
+    try:
+        # Lazy import: notifications.service imports broadcast_to_user from here.
+        from notifications.service import resolve_user_pk_for_assigned_to
+
+        return resolve_user_pk_for_assigned_to(tenant, user_id)
+    except Exception:
+        logger.exception(
+            "Failed resolving user_id=%s for realtime fan-out", user_id
+        )
+        return None
+
+
+def _entity_identity(entity_type, data: dict[str, Any]) -> dict[str, str | None]:
+    """
+    Entity-specific public id on the WS payload:
+    - lead → praja_id
+    - support_ticket → user_id
+    """
+    if entity_type == "lead":
+        praja_id = data.get("praja_id")
+        return {
+            "praja_id": str(praja_id) if praja_id is not None else None,
+        }
+    if entity_type == "support_ticket":
+        user_id = data.get("user_id")
+        return {
+            "user_id": str(user_id) if user_id is not None else None,
+        }
+    return {}
+
+
 def broadcast_record_updated(record, *, created: bool = False) -> None:
-    """Push CRM record ids/stage so clients can patch UI without the full JSONB blob."""
+    """Push CRM record ids/stage to the assigned RM/CSE only (not the whole tenant)."""
     if realtime_broadcast_skipped():
         return
 
@@ -130,29 +165,43 @@ def broadcast_record_updated(record, *, created: bool = False) -> None:
         return
 
     data = record.data if isinstance(getattr(record, "data", None), dict) else {}
-    assigned_to = data.get("assigned_to")
+    # Who receives the socket push (RM / CSE).
+    assignee = data.get("assigned_to")
     lead_stage = _lead_stage_from_record(record)
     slim_data = _slim_record_data(data)
+    entity_type = getattr(record, "entity_type", None)
 
-    payload = {
+    payload: dict[str, Any] = {
         "event": "record_updated",
         "record_id": str(record.id),
-        "entity_type": record.entity_type,
+        "entity_type": entity_type,
         "lead_stage": lead_stage,
-        "assigned_to": str(assigned_to) if assigned_to is not None else None,
+        "assigned_to": str(assignee) if assignee is not None else None,
         "created": created,
         "updated_at": record.updated_at.isoformat() if record.updated_at else None,
     }
+    payload.update(_entity_identity(entity_type, data))
     if slim_data:
         payload["data"] = slim_data
 
+    tenant = getattr(record, "tenant", None) or tenant_id
+    user_pk = _resolve_user_pk(tenant, assignee)
+    if not user_pk:
+        logger.debug(
+            "Skipping record_updated fan-out (no resolvable assignee) record=%s tenant=%s",
+            record.id,
+            tenant_id,
+        )
+        return
+
     logger.debug(
-        "Broadcasting record_updated tenant=%s record=%s stage=%s",
-        tenant_id,
+        "Broadcasting record_updated to user_pk=%s record=%s entity=%s stage=%s",
+        user_pk,
         record.id,
+        entity_type,
         lead_stage,
     )
-    broadcast_to_tenant(tenant_id, payload)
+    broadcast_to_user(user_pk, payload)
 
 
 def broadcast_job_status(job) -> None:
