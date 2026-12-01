@@ -18,6 +18,8 @@ _recent_lock = threading.Lock()
 _recent_broadcasts: dict[tuple[str, str], float] = {}
 _DEDUP_TTL_SECONDS = 2.0
 _SLIM_DATA_KEYS = ("tasks", "reject_reason")
+# Stashed by realtime.signals.pre_save so reassignment can notify the old RM/CSE.
+_PREVIOUS_ASSIGNED_ATTR = "_realtime_previous_assigned_to"
 
 
 def tenant_group_name(tenant_id) -> str:
@@ -165,8 +167,9 @@ def broadcast_record_updated(record, *, created: bool = False) -> None:
         return
 
     data = record.data if isinstance(getattr(record, "data", None), dict) else {}
-    # Who receives the socket push (RM / CSE).
+    # Who receives the socket push (assigned RM / CSE only — not the whole tenant).
     assignee = data.get("assigned_to")
+    previous_assignee = getattr(record, _PREVIOUS_ASSIGNED_ATTR, None)
     lead_stage = _lead_stage_from_record(record)
     slim_data = _slim_record_data(data)
     entity_type = getattr(record, "entity_type", None)
@@ -185,8 +188,16 @@ def broadcast_record_updated(record, *, created: bool = False) -> None:
         payload["data"] = slim_data
 
     tenant = getattr(record, "tenant", None) or tenant_id
-    user_pk = _resolve_user_pk(tenant, assignee)
-    if not user_pk:
+    recipients: list[Any] = []
+    seen: set[Any] = set()
+    for raw in (assignee, previous_assignee):
+        user_pk = _resolve_user_pk(tenant, raw)
+        if not user_pk or user_pk in seen:
+            continue
+        seen.add(user_pk)
+        recipients.append(user_pk)
+
+    if not recipients:
         logger.debug(
             "Skipping record_updated fan-out (no resolvable assignee) record=%s tenant=%s",
             record.id,
@@ -195,13 +206,14 @@ def broadcast_record_updated(record, *, created: bool = False) -> None:
         return
 
     logger.debug(
-        "Broadcasting record_updated to user_pk=%s record=%s entity=%s stage=%s",
-        user_pk,
+        "Broadcasting record_updated to user_pks=%s record=%s entity=%s stage=%s",
+        recipients,
         record.id,
         entity_type,
         lead_stage,
     )
-    broadcast_to_user(user_pk, payload)
+    for user_pk in recipients:
+        broadcast_to_user(user_pk, payload)
 
 
 def broadcast_job_status(job) -> None:
