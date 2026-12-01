@@ -37,7 +37,9 @@ class DeletedUserLog(models.Model):
     correct even if roles or managers change later.
     """
 
-    tenant = models.ForeignKey("core.Tenant", on_delete=models.CASCADE, related_name="deleted_user_logs")
+    tenant = models.ForeignKey(
+        "core.Tenant", on_delete=models.CASCADE, related_name="deleted_user_logs", db_index=False
+    )  # covered by a composite index (tenant, -deleted_at)
     membership_id = models.IntegerField(null=True, blank=True, db_index=True)
     name = models.CharField(max_length=255, blank=True, default="")
     email = models.EmailField()
