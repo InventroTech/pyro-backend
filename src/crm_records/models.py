@@ -262,7 +262,7 @@ class ApiSecretKey(HistoryTrackedModel, BaseModel):
         max_length=255,
         null=True,
         blank=True,
-        db_index=True,
+        db_index=False,  # covered by (secret, is_active)
         help_text="API secret value (plain). Used for X-Secret-Pyro; set by set_raw_secret().",
     )
     secret_key_last4 = models.CharField(
@@ -275,6 +275,7 @@ class ApiSecretKey(HistoryTrackedModel, BaseModel):
         'core.Tenant',
         on_delete=models.CASCADE,
         related_name='api_secret_keys',
+        db_index=False,  # covered by (tenant, is_active)
         help_text="The tenant this secret key maps to"
     )
     description = models.TextField(

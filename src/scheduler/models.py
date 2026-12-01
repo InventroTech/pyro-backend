@@ -57,7 +57,9 @@ class ScheduledTask(HistoryTrackedModel, BaseModel):
     """
     A scheduled action for any model instance via Generic FK.
     """
-    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    content_type = models.ForeignKey(
+        ContentType, on_delete=models.CASCADE, db_index=False
+    )  # covered by (content_type, object_id, status)
     object_id = models.CharField(max_length=64)  # supports int/uuid as text
     target = GenericForeignKey("content_type", "object_id")
 

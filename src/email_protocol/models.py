@@ -76,6 +76,7 @@ class ZohoMailProcessedMessage(TimeStampedModel):
         ZohoMailConnection,
         on_delete=models.CASCADE,
         related_name="processed_messages",
+        db_index=False,  # covered by uniq_zoho_mail_processed_message
     )
     message_id = models.CharField(max_length=64, db_index=True)
     subject = models.CharField(max_length=512, blank=True, default="")

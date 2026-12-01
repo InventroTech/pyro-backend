@@ -58,14 +58,14 @@ class BackgroundJob(HistoryTrackedModel, BaseModel):
     job_type = models.CharField(
         max_length=50,
         choices=JobType.choices,
-        db_index=True,
+        db_index=False,  # covered by (job_type, status)
         help_text="Type of job to execute"
     )
     status = models.CharField(
         max_length=20,
         choices=JobStatus.choices,
         default=JobStatus.PENDING,
-        db_index=True,
+        db_index=False,  # covered by (status, scheduled_at) / (status, priority, -created_at)
         help_text="Current status of the job"
     )
     priority = models.SmallIntegerField(

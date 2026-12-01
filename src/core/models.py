@@ -134,7 +134,10 @@ class TenantModel(models.Model):
         null=True,
         blank=True,
         on_delete=models.SET_NULL,      # keep records if tenant deleted
-        db_index=True,
+        # No standalone index: every concrete model has a tenant-leading
+        # composite index (BaseModel adds (tenant, -created_at)), which serves
+        # tenant_id lookups and FK checks. Keep that true for new subclasses.
+        db_index=False,
         db_column='tenant_id',          # use existing column name
         related_name='%(app_label)s_%(class)s_set',  # avoid reverse name clashes
     )

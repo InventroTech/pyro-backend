@@ -56,7 +56,7 @@ class PasswordResetOTP(HistoryTrackedModel, models.Model):
     Plain OTP is never stored — only HMAC digest.
     """
 
-    email = models.EmailField(db_index=True)
+    email = models.EmailField()  # indexed via auth_pwreset_email_exp_idx
     otp_hash = models.CharField(max_length=128)
     expires_at = models.DateTimeField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -78,7 +78,9 @@ class RefreshToken(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="refresh_tokens")
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="refresh_tokens", db_index=False
+    )  # indexed via auth_refresh_user_rev_idx
     token_hash = models.CharField(max_length=64, unique=True)
     family_id = models.UUIDField(db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
