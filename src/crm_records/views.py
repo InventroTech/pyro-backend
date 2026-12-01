@@ -1022,7 +1022,8 @@ from .assignee_display import build_assigned_to_search_q
 import re
 
 _RECORD_DISTINCT_FIELD_RE = re.compile(r'^[a-zA-Z0-9_]+$')
-_RECORD_DISTINCT_VALUES_TTL_SECONDS = 30
+# Filter dropdown values change rarely; at 30s this DISTINCT (~2.6s) was a top prod query.
+_RECORD_DISTINCT_VALUES_TTL_SECONDS = 300
 
 
 def _fetch_distinct_record_field_values(tenant_id, entity_type: str, field: str) -> list[str]:
@@ -2189,16 +2190,17 @@ class EventLogListView(TenantScopedMixin, generics.ListAPIView):
         # Add summary statistics to response
         queryset = self.get_queryset()
         
-        # Get event counts by type
-        event_counts = {}
-        for event_log in queryset:
-            event_name = event_log.event
-            event_counts[event_name] = event_counts.get(event_name, 0) + 1
-        
+        # Count by event type in SQL (one GROUP BY) instead of loading every
+        # matching row, payload included, into Python.
+        event_counts = {
+            row['event']: row['n']
+            for row in queryset.order_by().values('event').annotate(n=Count('id'))
+        }
+
         # Add summary to response
         if hasattr(response, 'data'):
             response.data['summary'] = {
-                'total_events': queryset.count(),
+                'total_events': sum(event_counts.values()),
                 'event_counts': event_counts,
                 'filters': {
                     'record': request.query_params.get('record'),

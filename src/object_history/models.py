@@ -43,6 +43,7 @@ class ObjectHistory(BaseModel):
         ContentType,
         on_delete=models.CASCADE,
         related_name="object_history_entries",
+        db_index=False,  # covered by object_hist_action_lookup
     )
     object_id = models.TextField()
     object_repr = models.TextField()
@@ -66,7 +67,7 @@ class ObjectHistory(BaseModel):
     metadata = models.JSONField(default=dict, blank=True)
     # Copied from core.TenantSettings.persistent_object_history at write time; retained rows are
     # excluded from LOG_RETENTION_DAYS purge (see core.log_retention).
-    persistent_history = models.BooleanField(default=False, db_index=True)
+    persistent_history = models.BooleanField(default=False)  # indexed via object_hist_persist_cr_idx
 
     objects = ObjectHistoryManager()
     all_objects = ObjectHistoryAllObjectsManager()

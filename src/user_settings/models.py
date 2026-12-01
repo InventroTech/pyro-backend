@@ -11,6 +11,7 @@ class Group(HistoryTrackedModel, BaseModel):
         Tenant,
         on_delete=models.CASCADE,
         db_column="tenant_id",
+        db_index=False,  # covered by tenant-leading composite indexes
         help_text="The tenant this group belongs to",
     )
     name = models.CharField(
@@ -53,6 +54,7 @@ class TenantMemberSetting(HistoryTrackedModel, BaseModel):
         Tenant,
         on_delete=models.CASCADE,
         db_column="tenant_id",
+        db_index=False,  # covered by tenant-leading composite indexes
         help_text="The tenant this setting belongs to",
     )
     tenant_membership = models.ForeignKey(
@@ -99,6 +101,7 @@ class RmDailyTarget(HistoryTrackedModel, BaseModel):
         Tenant,
         on_delete=models.CASCADE,
         db_column="tenant_id",
+        db_index=False,  # covered by tenant-leading composite indexes
         help_text="The tenant this target belongs to",
     )
     tenant_membership = models.ForeignKey(
