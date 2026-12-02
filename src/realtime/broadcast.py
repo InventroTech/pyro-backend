@@ -9,8 +9,6 @@ from typing import Any, Iterator
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
-from notifications.service import resolve_user_pk_for_assigned_to
-
 from .event_loop import get_main_event_loop, schedule_on_main_loop
 
 logger = logging.getLogger(__name__)
@@ -124,6 +122,9 @@ def _resolve_user_pk(tenant, user_id) -> Any | None:
     if user_id in (None, "", "null", "None"):
         return None
     try:
+        # Lazy import: notifications.service imports broadcast_to_user from here.
+        from notifications.service import resolve_user_pk_for_assigned_to
+
         return resolve_user_pk_for_assigned_to(tenant, user_id)
     except Exception:
         logger.exception(
