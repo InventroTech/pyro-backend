@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from realtime import broadcast as broadcast_mod
 from realtime.broadcast import (
+    _PREVIOUS_ASSIGNED_ATTR,
     broadcast_record_updated,
     skip_realtime_broadcast,
 )
@@ -49,6 +50,7 @@ class SelectedUserBroadcastTests(SimpleTestCase):
         if user_id is not None:
             data["user_id"] = user_id
         record.data = data
+        setattr(record, _PREVIOUS_ASSIGNED_ATTR, None)
         return record
 
     def test_lead_payload_uses_praja_id(self):
@@ -94,6 +96,28 @@ class SelectedUserBroadcastTests(SimpleTestCase):
 
         send_user.assert_not_called()
         send_tenant.assert_not_called()
+
+    def test_reassignment_notifies_old_and_new_owners(self):
+        """Same selected-user model — only the two affected RMs/CSEs, not the tenant."""
+        record = self._record(assigned_to="new-rm")
+        setattr(record, _PREVIOUS_ASSIGNED_ATTR, "old-rm")
+
+        def resolve(_tenant, raw):
+            return {"new-rm": 10, "old-rm": 11}.get(raw)
+
+        with patch(
+            "realtime.broadcast._resolve_user_pk", side_effect=resolve
+        ), patch("realtime.broadcast.broadcast_to_user") as send_user, patch(
+            "realtime.broadcast.broadcast_to_tenant"
+        ) as send_tenant:
+            broadcast_record_updated(record, created=False)
+
+        send_tenant.assert_not_called()
+        self.assertEqual(send_user.call_count, 2)
+        self.assertEqual(
+            [call.args[0] for call in send_user.call_args_list],
+            [10, 11],
+        )
 
     def test_unresolved_assignee_skips_fanout(self):
         record = self._record(assigned_to="missing-user")
