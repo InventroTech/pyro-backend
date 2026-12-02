@@ -6,11 +6,15 @@ from typing import Any
 
 from authentication.models import User
 from authz.models import TenantMembership
-from realtime.broadcast import broadcast_to_user, realtime_broadcast_skipped
 
 from .models import InAppNotification
 
 logger = logging.getLogger(__name__)
+
+# Bound on first lead_called_back send. Not imported here: this module is
+# imported at the top of realtime.broadcast.
+broadcast_to_user = None
+realtime_broadcast_skipped = None
 
 CALL_RECEIVED_FIELD = "wati_chatbot_call_received"
 NOTIFICATION_TYPE_LEAD_CALLED_BACK = "lead_called_back"
@@ -148,6 +152,17 @@ def create_lead_called_back_notification(*, record, recipient_supabase_uid: str)
 
 
 def notify_lead_called_back(record) -> None:
+    global broadcast_to_user, realtime_broadcast_skipped
+    if broadcast_to_user is None or realtime_broadcast_skipped is None:
+        from realtime.broadcast import (
+            broadcast_to_user as send,
+            realtime_broadcast_skipped as skipped,
+        )
+        if broadcast_to_user is None:
+            broadcast_to_user = send
+        if realtime_broadcast_skipped is None:
+            realtime_broadcast_skipped = skipped
+
     if realtime_broadcast_skipped():
         return
 
