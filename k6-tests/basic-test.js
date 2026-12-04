@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check } from 'k6';
+import exec from 'k6/execution';
 
 /**
  * Read-only load test of the screens that scan the database.
@@ -39,7 +40,9 @@ const WEEK_AGO = istDay(6);
 
 const ENDPOINTS = [
   { name: 'lead_list', weight: 18, path: '/crm-records/records/?entity_type=lead' },
-  { name: 'lead_stats', weight: 6, path: '/crm-records/leads/stats/' },
+  // lead_stats (/crm-records/leads/stats/) is left out: production got no calls
+  // to it from 27 Nov to 4 Dec 2026, and on preprod it counts every lead
+  // (2.8M) in 40-130s, which holds every worker thread and times out the rest.
   { name: 'current_lead', weight: 8, path: '/crm-records/leads/current/' },
   { name: 'events', weight: 6, path: '/crm-records/events/' },
   { name: 'events_count', weight: 4, path: '/crm-records/events/count/' },
@@ -124,7 +127,10 @@ export function setup() {
 }
 
 export default function () {
-  const endpoint = DECK[__ITER % DECK.length];
+  // __ITER counts per virtual user and restarts at 0 for each one, so every
+  // user started at the top of the deck and nearly all traffic hit lead_list.
+  // The scenario-wide counter walks the whole deck in the intended shares.
+  const endpoint = DECK[exec.scenario.iterationInTest % DECK.length];
   const res = http.get(`${API_BASE_URL}${endpoint.path}`, {
     headers: authHeaders(),
     tags: { name: endpoint.name },
