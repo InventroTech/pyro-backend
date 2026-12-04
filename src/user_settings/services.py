@@ -42,7 +42,9 @@ def _exclude_expired_support_ticket_types(qs):
     )
 
 
-_FRESH_LEADS_INVENTORY_TTL_SECONDS = 30
+# Was 30s; this GROUP BY was the #1 query by DB time in prod (~2.3s each). Counts are
+# informational (group settings), so a couple of minutes of staleness is fine.
+_FRESH_LEADS_INVENTORY_TTL_SECONDS = 120
 _QUEUE_INVENTORY_TTL_SECONDS = _FRESH_LEADS_INVENTORY_TTL_SECONDS
 
 
@@ -240,7 +242,8 @@ def fresh_leads_counts_for_groups(tenant, groups: Iterable[Group]) -> dict[int, 
     return counts
 
 
-_LEAD_FILTER_OPTIONS_TTL_SECONDS = 30
+# Filter dropdown options change rarely; 30s TTL made these DISTINCT scans a top prod query.
+_LEAD_FILTER_OPTIONS_TTL_SECONDS = 300
 
 # One indexed DISTINCT per column; run in parallel (faster than UNION of 4 full scans).
 _LEAD_FILTER_DISTINCT_SQL = {
