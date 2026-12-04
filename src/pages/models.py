@@ -56,7 +56,7 @@ class Page(HistoryTrackedModel, RoleBaseModel):
 
 class CustomIcon(HistoryTrackedModel, BaseModel):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    tenant = models.ForeignKey('core.Tenant', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('core.Tenant', on_delete=models.CASCADE, db_index=False)  # covered by custom_icons_tnt_cr_desc_idx
     name = models.CharField(max_length=255)
     svg_content = models.TextField()
 

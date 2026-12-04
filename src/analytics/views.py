@@ -193,22 +193,22 @@ class DailyPercentileResolutionTimeView(APIView):
         qs = qs.exclude(data__resolution_time__isnull=True).exclude(data__resolution_time="")
         
         data_by_day = {}
-        for ticket in qs:
+        # Fetch only the two values used below, not whole Record rows (data/pyro_data JSON).
+        for ticket_id, day, resolution_time in qs.values_list("id", "resolved_date", "resolution_time"):
             try:
-                day = ticket.resolved_date
                 # Convert MM:SS format to seconds
-                if ticket.resolution_time and ':' in ticket.resolution_time:
-                    time_parts = ticket.resolution_time.split(':')
+                if isinstance(resolution_time, str) and ':' in resolution_time:
+                    time_parts = resolution_time.split(':')
                     if len(time_parts) == 2:
                         minutes = int(time_parts[0])
                         seconds = int(time_parts[1])
                         res_time_seconds = minutes * 60 + seconds
                         data_by_day.setdefault(day, []).append(res_time_seconds)
             except (ValueError, IndexError) as e:
-                logger.warning("Failed to parse resolution time '%s' for ticket %s: %s", 
-                             getattr(ticket, 'resolution_time', None), getattr(ticket, 'id', None), e)
+                logger.warning("Failed to parse resolution time '%s' for ticket %s: %s",
+                             resolution_time, ticket_id, e)
             except Exception as e:
-                logger.warning("Failed to process resolution time for ticket %s: %s", getattr(ticket, 'id', None), e)
+                logger.warning("Failed to process resolution time for ticket %s: %s", ticket_id, e)
 
         result = []
         for date in get_date_range(start_date, end_date):
@@ -264,12 +264,12 @@ class DailyAverageResolutionTimeView(APIView):
         qs = qs.exclude(data__resolution_time__isnull=True).exclude(data__resolution_time="")
 
         data_by_day = {}
-        for ticket in qs:
+        # Fetch only the two values used below, not whole Record rows (data/pyro_data JSON).
+        for ticket_id, day, resolution_time in qs.values_list("id", "resolved_date", "resolution_time"):
             try:
-                day = ticket.resolved_date
                 # Convert MM:SS format to seconds
-                if ticket.resolution_time and ':' in ticket.resolution_time:
-                    time_parts = ticket.resolution_time.split(':')
+                if isinstance(resolution_time, str) and ':' in resolution_time:
+                    time_parts = resolution_time.split(':')
                     if len(time_parts) == 2:
                         minutes = int(time_parts[0])
                         seconds = int(time_parts[1])
@@ -277,9 +277,9 @@ class DailyAverageResolutionTimeView(APIView):
                         data_by_day.setdefault(day, []).append(res_time_seconds)
             except (ValueError, IndexError) as e:
                 logger.warning("Failed to parse resolution time '%s' for ticket %s: %s",
-                             getattr(ticket, 'resolution_time', None), getattr(ticket, 'id', None), e)
+                             resolution_time, ticket_id, e)
             except Exception as e:
-                logger.warning("Failed to process resolution time for ticket %s: %s", getattr(ticket, 'id', None), e)
+                logger.warning("Failed to process resolution time for ticket %s: %s", ticket_id, e)
 
         result = []
         for date in get_date_range(start_date, end_date):
@@ -635,8 +635,6 @@ class CSEAverageResolutionTimeView(APIView):
             ticket_count=Count("id"),
         ).order_by("data__cse_name")
         
-        # Debug: Print the number of results
-        print(f"Found {qs.count()} CSEs with data")
         
         unit = request.query_params.get('unit', 'minutes').lower()
         
@@ -858,17 +856,28 @@ class SupportTicketListView(ListAPIView):
 
         return qs
 
+# Two DISTINCT scans over all tickets (~1.4s each in prod); dropdown values change rarely.
+_TICKET_FILTER_OPTIONS_TTL_SECONDS = 300
+
+
+def _compute_ticket_filter_options(tenant) -> dict:
+    qs = support_ticket_records_qs(tenant=tenant)
+    return {
+        "resolution_statuses": distinct_data_values(qs, "resolution_status"),
+        "poster_statuses": distinct_data_values(qs, "poster"),
+    }
+
+
 class SupportTicketFilterOptionsView(APIView):
     permission_classes = [IsTenantAuthenticated]
     def get(self, request):
         tenant = request.tenant
-        qs = support_ticket_records_qs(tenant=tenant)
-        resolution_statuses = distinct_data_values(qs, "resolution_status")
-        poster_statuses = distinct_data_values(qs, "poster")
-        return Response({
-            "resolution_statuses": resolution_statuses,
-            "poster_statuses": poster_statuses,
-        }, status=status.HTTP_200_OK)
+        data = cache.get_or_set(
+            f"ticket_filter_options:{tenant.id}",
+            lambda: _compute_ticket_filter_options(tenant),
+            timeout=_TICKET_FILTER_OPTIONS_TTL_SECONDS,
+        )
+        return Response(data, status=status.HTTP_200_OK)
 
 _TICKET_STATUS_TTL_SECONDS = 30
 
@@ -1958,11 +1967,13 @@ class RmActiveSessionsView(APIView):
 
         sessions = [
             {
-                "rm_user_id": str(s.rm_user_id),
-                "lead_record_id": s.lead_record_id,
-                "started_at": s.started_at.isoformat(),
+                "rm_user_id": str(rm_user_id),
+                "lead_record_id": lead_record_id,
+                "started_at": started_at.isoformat(),
             }
-            for s in qs
+            for rm_user_id, lead_record_id, started_at in qs.values_list(
+                "rm_user_id", "lead_record_id", "started_at"
+            )
         ]
         return Response(sessions)
 
