@@ -50,6 +50,7 @@ class Message(HistoryTrackedModel, BaseModel):
         on_delete=models.CASCADE,
         related_name="messages",
         db_column="conversation_id",
+        db_index=False,  # covered by (conversation, created_at)
     )
     role = models.CharField(max_length=16, choices=ROLE_CHOICES, db_index=True)
     content = models.TextField(blank=True, default="")
@@ -89,7 +90,7 @@ class KnowledgeDocument(HistoryTrackedModel, BaseModel):
     domain = models.CharField(
         max_length=32,
         default="general",
-        db_index=True,
+        db_index=False,  # covered by (domain, slug)
         help_text="crm | erp | general",
     )
     source_path = models.CharField(max_length=512, blank=True, default="")
@@ -128,6 +129,7 @@ class KnowledgeChunk(HistoryTrackedModel, BaseModel):
         on_delete=models.CASCADE,
         related_name="chunks",
         db_column="document_id",
+        db_index=False,  # covered by (document, chunk_index)
     )
     chunk_index = models.PositiveIntegerField(default=0)
     content = models.TextField()

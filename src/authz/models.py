@@ -77,10 +77,8 @@ class TenantMembership(HistoryTrackedModel, SoftDeleteMixin):
             ),
         ]
         indexes = [
-            models.Index(fields=("tenant",), name="authz_tm_tenant_idx"),
-            models.Index(fields=("role",), name="authz_tm_role_idx"),
+            # tenant / role / user_id already get an index from the field itself.
             models.Index(Lower("email"), name="authz_tm_email_lower_idx"),
-            models.Index(fields=("user_id",), name="authz_tm_user_id_idx"),
             models.Index(fields=("user_parent_id",), name="authz_tm_user_parent_id_idx"),
             models.Index(fields=("tenant", "user_parent_id"), name="authz_tm_tenant_user_parent"),
             models.Index(fields=("is_active",), name="authz_tm_is_active_idx"),
