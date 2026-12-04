@@ -1017,7 +1017,7 @@ from .helper import (
     json_field_contains_q,
     filter_json_text_equals,
 )
-from .assignee_display import build_assigned_to_search_q
+from .assignee_display import build_assigned_to_display_map, build_assigned_to_search_q
 
 import re
 
@@ -1052,6 +1052,79 @@ def get_distinct_record_field_values(tenant, entity_type: str, field: str) -> li
     )
 
 
+# Fields whose distinct values are user ids; the dropdown label should be the person's name.
+_RECORD_DISTINCT_USER_FIELDS = {'assigned_to'}
+
+
+def _removed_member_labels(tenant, entity_type: str, user_ids: list[str]) -> dict[str, str]:
+    """
+    Names for assignees that no longer have a live user_id (removed / re-created members).
+
+    Their records still carry the assignee's email in data.cse_name, and the removed
+    TenantMembership rows still keep the name, so map id -> cse_name email -> name.
+    """
+    from django.db import connection
+
+    if not user_ids:
+        return {}
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT data->>'assigned_to' AS assignee, TRIM(data->>'cse_name') AS cse, COUNT(*) AS n
+            FROM records
+            WHERE tenant_id = %s
+              AND entity_type = %s
+              AND data->>'assigned_to' = ANY(%s)
+              AND COALESCE(TRIM(data->>'cse_name'), '') NOT IN ('', 'null')
+            GROUP BY 1, 2
+            ORDER BY n DESC
+            """,
+            [tenant.id, entity_type, user_ids],
+        )
+        rows = cursor.fetchall()
+
+    cse_by_assignee: dict[str, str] = {}
+    for assignee, cse, _count in rows:
+        cse_by_assignee.setdefault(assignee, cse)  # most frequent first
+
+    emails = {c.lower() for c in cse_by_assignee.values() if '@' in c}
+    name_by_email: dict[str, str] = {}
+    if emails:
+        # all_objects: removed members are soft-deleted but still hold the name.
+        # This tenant first, then any tenant. Only the name is read from other tenants.
+        for scope in ({'tenant': tenant}, {}):
+            memberships = (
+                TenantMembership.all_objects
+                .filter(email__in=emails, **scope)
+                .order_by('-is_active', '-id')
+            )
+            for m in memberships:
+                name = (m.name or '').strip()
+                # Some rows store the email as the name; those are not real names.
+                if name and '@' not in name:
+                    name_by_email.setdefault(m.email.lower(), name)
+
+    # Names only: an assignee with no name is left out, so the view shows its raw id.
+    labels: dict[str, str] = {}
+    for assignee, cse in cse_by_assignee.items():
+        if cse.lower() in name_by_email:
+            labels[assignee] = name_by_email[cse.lower()]
+    return labels
+
+
+def _user_field_labels(tenant, entity_type: str, values: list[str]) -> dict[str, str]:
+    """value -> display label for user-id fields (live members first, then removed ones)."""
+    labels = {
+        raw: label
+        for raw, label in build_assigned_to_display_map(tenant, values).items()
+        # Names only: the display map falls back to email when a member has no name.
+        if label and label != raw and '@' not in label
+    }
+    unresolved = [v for v in values if v not in labels]
+    labels.update(_removed_member_labels(tenant, entity_type, unresolved))
+    return labels
+
+
 class RecordDistinctFieldValuesView(TenantScopedMixin, APIView):
     """
     Distinct values for a JSON data field on records (filter dropdowns).
@@ -1077,7 +1150,17 @@ class RecordDistinctFieldValuesView(TenantScopedMixin, APIView):
             )
 
         cleaned = get_distinct_record_field_values(request.tenant, entity_type, field)
-        results = [{'label': v, 'value': v} for v in cleaned]
+        # Resolve names after the cache read. The cache stores the raw ids, and that
+        # entry is shared with the deployed server, which doesn't resolve names — so
+        # resolving inside the cached call would keep serving nameless results.
+        labels = (
+            _user_field_labels(request.tenant, entity_type, cleaned)
+            if field in _RECORD_DISTINCT_USER_FIELDS
+            else {}
+        )
+        results = [{'label': labels.get(v, v), 'value': v} for v in cleaned]
+        if labels:
+            results.sort(key=lambda r: r['label'].lower())
 
         return Response(
             {
